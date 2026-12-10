@@ -29,6 +29,9 @@ export const START_MESSAGE = [
   "/start - show this message",
   "/credit - who made this bot",
   "/donate - support the bot",
+  "",
+  "Made by Narihito",
+  "Telegram: @not_narihito",
 ].join("\n");
 
 export const startHandler = new Composer<Context>();

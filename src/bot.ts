@@ -24,6 +24,7 @@ export const BOT_DESCRIPTION = [
   "",
   "Support the bot: send /donate",
   "Made by Narihito - github.com/NarihitoM",
+  "Telegram: @not_narihito",
 ].join("\n");
 
 export const BOT_SHORT_DESCRIPTION = "Split members into groups, pick winners, flip a coin or roll a dice with /wheel. Made by Narihito.";
