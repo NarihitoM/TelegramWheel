@@ -10,6 +10,7 @@ export type WheelAction =
   | "dice"
   | "j"
   | "l"
+  | "all"
   | "rm"
   | "start"
   | "tc"
@@ -30,7 +31,7 @@ export interface WheelCallback {
   value?: number;
 }
 
-const ACTIONS: readonly WheelAction[] = [...MODE_ACTIONS, "j", "l", "rm", "start", "tc", "ts", "cc", "cs", "wc", "cw", "go", "back", "x"];
+const ACTIONS: readonly WheelAction[] = [...MODE_ACTIONS, "j", "l", "all", "rm", "start", "tc", "ts", "cc", "cs", "wc", "cw", "go", "back", "x"];
 
 export function encodeCallback({ wheelId, action, value }: WheelCallback): string {
   return value === undefined ? `w:${wheelId}:${action}` : `w:${wheelId}:${action}:${value}`;
@@ -136,6 +137,7 @@ export function joinKeyboard(wheelId: number): InlineKeyboard {
   return new InlineKeyboard()
     .text("Join", encodeCallback({ wheelId, action: "j" }))
     .text("Leave", encodeCallback({ wheelId, action: "l" }))
+    .text("Add all", encodeCallback({ wheelId, action: "all" }))
     .row()
     .text("Start", encodeCallback({ wheelId, action: "start" }))
     .text("Add/Remove", encodeCallback({ wheelId, action: "rm" }))

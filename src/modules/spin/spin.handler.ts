@@ -43,6 +43,7 @@ import { flipCoin, isValidConfig, pickWinners, splitIntoTeams } from "./spin.ser
 import type { Member } from "./spin.types.js";
 import {
   addWheelMember,
+  addWheelMembers,
   createWheel,
   findOpenWheel,
   findWheelAwaitingInput,
@@ -126,7 +127,7 @@ function joinText(wheel: Wheel, managers: string): string {
     `<b>${title}</b> by ${owner}`,
     "Not in the list? Tap Join. Want out? Tap Leave.",
     `${owner} taps Start when everyone is in.`,
-    `${escapeHtml(managers)} can tap Add/Remove to change the list.`,
+    `${escapeHtml(managers)} can tap Add all or Add/Remove to change the list.`,
     "",
     `<b>Members (${wheel.members.length})</b>`,
     ...(listed.length > 0 ? listed : ["No one yet"]),
@@ -263,29 +264,12 @@ async function openWheel(api: Api, menu: Wheel, owner: Member, mode: WheelMode):
   if (messageId === null) {
     return;
   }
-  const loading = await startLoading(api, menu, "loading", `${MENU_TEXT}\n\n<b>Fetching members list...</b>`);
 
-  try {
-    const members = await collectMembers(api, chatId, owner);
-    const created = await createWheel(chatId, owner, members, { mode });
-    await loading.stop();
-    if (loading.panelHidden) {
-      const panel = await api.sendMessage(chatId, joinText(created, await managersOf(api, created)), {
-        parse_mode: "HTML",
-        reply_markup: joinKeyboard(created.id),
-      });
-      await setWheelMessage(created.id, panel.message_id);
-    } else {
-      await setWheelMessage(created.id, messageId);
-      await showJoin(api, { ...created, messageId });
-    }
-  } catch (error) {
-    await loading.stop();
-    await deletePanel(api, menu);
-    await api.sendMessage(chatId, "Couldn't fetch the members list. Please try again.").catch(() => undefined);
-    throw error;
-  }
+  const created = await createWheel(chatId, owner, [], { mode });
+  await setWheelMessage(created.id, messageId);
+  await showJoin(api, { ...created, messageId });
 
+  void collectMembers(api, chatId, owner).catch(() => undefined);
   await syncChatAvatars(chatId, PREFETCH_AVATARS_MS).catch((error: unknown) => {
     console.error("Failed to save profile photos:", error);
   });
@@ -871,7 +855,28 @@ async function openManageList(ctx: Context & { from: User }, wheel: Wheel): Prom
     return;
   }
   await ctx.answerCallbackQuery();
-  await showManageList(ctx.api, wheel, "remove", 0);
+  const mode: ManageMode = wheel.members.length === 0 ? "add" : "remove";
+  await showManageList(ctx.api, wheel, mode, 0);
+}
+
+async function addAllMembers(ctx: Context & { from: User }, wheel: Wheel): Promise<void> {
+  if (wheel.step !== "joining") {
+    await ctx.answerCallbackQuery({ text: "Members can only be added or removed before Start.", show_alert: true });
+    return;
+  }
+  if (!(await canManage(ctx.api, wheel, ctx.from.id))) {
+    await ctx.answerCallbackQuery({ text: noPermission(await managersOf(ctx.api, wheel)), show_alert: true });
+    return;
+  }
+  await ctx.answerCallbackQuery({ text: "Adding all members..." });
+  const members = await collectMembers(ctx.api, wheel.chatId, toMember(ctx.from));
+  const added = await addWheelMembers(wheel.id, members);
+  if (added > 0) {
+    const updated = await getWheel(wheel.id);
+    if (updated) {
+      await showJoin(ctx.api, updated);
+    }
+  }
 }
 
 async function pickManaged(wheel: Wheel, mode: ManageMode, userId: number): Promise<string> {
@@ -958,6 +963,11 @@ spinHandler.callbackQuery(/^w:/, async (ctx) => {
 
   if (callback.action === "x") {
     await exitWheel(ctx, wheel);
+    return;
+  }
+
+  if (callback.action === "all") {
+    await addAllMembers(ctx, wheel);
     return;
   }
 

@@ -131,15 +131,28 @@ async function touchWheel(wheelId: number): Promise<void> {
   await prisma.wheel.update({ where: { id: wheelId }, data: { updatedAt: new Date() } });
 }
 
-export async function addWheelMember(wheelId: number, member: Member): Promise<boolean> {
+export async function addWheelMembers(wheelId: number, members: Member[]): Promise<number> {
+  if (members.length === 0) {
+    return 0;
+  }
+  const unique = new Map(members.map((member) => [member.id, member]));
   const { count } = await prisma.wheelMember.createMany({
-    data: [{ wheelId, userId: BigInt(member.id), name: member.name, username: member.username }],
+    data: [...unique.values()].map((member) => ({
+      wheelId,
+      userId: BigInt(member.id),
+      name: member.name,
+      username: member.username,
+    })),
     skipDuplicates: true,
   });
   if (count > 0) {
     await touchWheel(wheelId);
   }
-  return count > 0;
+  return count;
+}
+
+export async function addWheelMember(wheelId: number, member: Member): Promise<boolean> {
+  return (await addWheelMembers(wheelId, [member])) > 0;
 }
 
 export async function removeWheelMember(wheelId: number, userId: number): Promise<boolean> {

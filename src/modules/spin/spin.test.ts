@@ -12,6 +12,7 @@ import {
   hasCustomGroupCount,
   hasCustomGroupSize,
   hasCustomWinnerCount,
+  joinKeyboard,
   manageKeyboard,
   managePageCount,
   winnerCountOptions,
@@ -111,6 +112,7 @@ describe("keyboard options", () => {
     assert.ok(data.length <= 64);
     assert.deepEqual(decodeCallback(data), { wheelId: 2147483647, action: "tc", value: 8 });
     assert.deepEqual(decodeCallback("w:1:j"), { wheelId: 1, action: "j", value: undefined });
+    assert.deepEqual(decodeCallback("w:1:all"), { wheelId: 1, action: "all", value: undefined });
     assert.deepEqual(decodeCallback("w:1:start"), { wheelId: 1, action: "start", value: undefined });
     assert.deepEqual(decodeCallback("w:1:coin"), { wheelId: 1, action: "coin", value: undefined });
     assert.deepEqual(decodeCallback("w:1:wc:3"), { wheelId: 1, action: "wc", value: 3 });
@@ -122,6 +124,11 @@ describe("keyboard options", () => {
     assert.equal(decodePickChat(encodePickChat(-1001234567890)), -1001234567890);
     assert.equal(decodePickChat("p:abc"), null);
     assert.equal(decodePickChat("w:1:go"), null);
+  });
+
+  it("includes Join, Leave, Add all, Start, Add/Remove, and Exit in joinKeyboard", () => {
+    const labels = joinKeyboard(1).inline_keyboard.flat().map((button) => button.text);
+    assert.deepEqual(labels, ["Join", "Leave", "Add all", "Start", "Add/Remove", "Exit"]);
   });
 });
 
