@@ -44,6 +44,7 @@ import type { Member } from "./spin.types.js";
 import {
   addWheelMember,
   addWheelMembers,
+  clearWheelMembers,
   createWheel,
   findOpenWheel,
   findWheelAwaitingInput,
@@ -88,7 +89,13 @@ const MENU_TEXT = [
 
 export const spinHandler = new Composer<Context>();
 
-async function editPanel(api: Api, wheel: Wheel, text: string, keyboard?: InlineKeyboard): Promise<void> {
+async function editPanel(
+  api: Api,
+  wheel: Wheel,
+  text: string,
+  keyboard?: InlineKeyboard,
+  retryLatest?: () => Promise<void>,
+): Promise<void> {
   if (wheel.messageId === null) {
     return;
   }
@@ -97,6 +104,11 @@ async function editPanel(api: Api, wheel: Wheel, text: string, keyboard?: Inline
   } catch (error) {
     if (!(error instanceof GrammyError)) {
       throw error;
+    }
+    const retryAfter = error.parameters?.retry_after;
+    if (error.error_code === 429 && retryAfter && retryLatest) {
+      await delay(retryAfter * 1_000);
+      await retryLatest();
     }
   }
 }
@@ -118,16 +130,17 @@ function alertText(text: string): string {
   return chars.length > MAX_ALERT_LENGTH ? `${chars.slice(0, MAX_ALERT_LENGTH - 1).join("")}\u2026` : text;
 }
 
-function joinText(wheel: Wheel, managers: string): string {
+function joinText(wheel: Wheel, managers: string, allAdded = false): string {
   const owner = escapeHtml(wheel.ownerName);
   const listed = wheel.members.slice(0, MAX_LISTED_MEMBERS).map((member, index) => `${index + 1}. ${escapeHtml(member.name)}`);
   const hidden = wheel.members.length - listed.length;
   const title = wheel.mode === "winner" ? "Pick a Winner" : "Spin Wheel";
+  const bulkAction = allAdded ? "Remove all" : "Add all";
   return [
     `<b>${title}</b> by ${owner}`,
     "Not in the list? Tap Join. Want out? Tap Leave.",
     `${owner} taps Start when everyone is in.`,
-    `${escapeHtml(managers)} can tap Add all or Add/Remove to change the list.`,
+    `${escapeHtml(managers)} can tap ${bulkAction} or Add/Remove to change the list.`,
     "",
     `<b>Members (${wheel.members.length})</b>`,
     ...(listed.length > 0 ? listed : ["No one yet"]),
@@ -135,8 +148,37 @@ function joinText(wheel: Wheel, managers: string): string {
   ].join("\n");
 }
 
+async function hasAllMembers(wheel: Wheel): Promise<boolean> {
+  if (wheel.members.length === 0) {
+    return false;
+  }
+  const known = await listKnownMembers(wheel.chatId);
+  if (known.length === 0) {
+    return false;
+  }
+  const inWheel = new Set(wheel.members.map((member) => member.id));
+  return known.every((member) => inWheel.has(member.id));
+}
+
+function sameMembers(a: Member[], b: Member[]): boolean {
+  return a.length === b.length && a.every((member, index) => member.id === b[index]?.id);
+}
+
 async function showJoin(api: Api, wheel: Wheel): Promise<void> {
-  await editPanel(api, wheel, joinText(wheel, await managersOf(api, wheel)), joinKeyboard(wheel.id));
+  const [managers, allAdded, latest] = await Promise.all([
+    managersOf(api, wheel),
+    hasAllMembers(wheel),
+    getWheel(wheel.id),
+  ]);
+  if (latest && (latest.step !== wheel.step || !sameMembers(latest.members, wheel.members))) {
+    return;
+  }
+  await editPanel(api, wheel, joinText(wheel, managers, allAdded), joinKeyboard(wheel.id, allAdded), async () => {
+    const fresh = await getWheel(wheel.id);
+    if (fresh && fresh.step === wheel.step && fresh.messageId === wheel.messageId) {
+      await showJoin(api, fresh);
+    }
+  });
 }
 
 async function showGroupCount(api: Api, wheel: Wheel): Promise<void> {
@@ -264,12 +306,30 @@ async function openWheel(api: Api, menu: Wheel, owner: Member, mode: WheelMode):
   if (messageId === null) {
     return;
   }
+  const loading = await startLoading(api, menu, "loading", `${MENU_TEXT}\n\n<b>Fetching members list...</b>`);
 
-  const created = await createWheel(chatId, owner, [], { mode });
-  await setWheelMessage(created.id, messageId);
-  await showJoin(api, { ...created, messageId });
+  try {
+    const members = await collectMembers(api, chatId, owner);
+    const created = await createWheel(chatId, owner, members, { mode });
+    await loading.stop();
+    if (loading.panelHidden) {
+      const [managers, allAdded] = await Promise.all([managersOf(api, created), hasAllMembers(created)]);
+      const panel = await api.sendMessage(chatId, joinText(created, managers, allAdded), {
+        parse_mode: "HTML",
+        reply_markup: joinKeyboard(created.id, allAdded),
+      });
+      await setWheelMessage(created.id, panel.message_id);
+    } else {
+      await setWheelMessage(created.id, messageId);
+      await showJoin(api, { ...created, messageId });
+    }
+  } catch (error) {
+    await loading.stop();
+    await deletePanel(api, menu);
+    await api.sendMessage(chatId, "Couldn't fetch the members list. Please try again.").catch(() => undefined);
+    throw error;
+  }
 
-  void collectMembers(api, chatId, owner).catch(() => undefined);
   await syncChatAvatars(chatId, PREFETCH_AVATARS_MS).catch((error: unknown) => {
     console.error("Failed to save profile photos:", error);
   });
@@ -839,10 +899,22 @@ function manageText(mode: ManageMode, list: Member[], page: number, managers: st
 }
 
 async function showManageList(api: Api, wheel: Wheel, mode: ManageMode, page: number): Promise<void> {
-  const list = await manageList(wheel, mode);
+  const [list, managers, latest] = await Promise.all([
+    manageList(wheel, mode),
+    managersOf(api, wheel),
+    getWheel(wheel.id),
+  ]);
+  if (latest && (latest.step !== wheel.step || !sameMembers(latest.members, wheel.members))) {
+    return;
+  }
   const current = Math.min(Math.max(page, 0), managePageCount(list.length) - 1);
-  const text = manageText(mode, list, current, await managersOf(api, wheel));
-  await editPanel(api, wheel, text, manageKeyboard(wheel.id, mode, list, current));
+  const text = manageText(mode, list, current, managers);
+  await editPanel(api, wheel, text, manageKeyboard(wheel.id, mode, list, current), async () => {
+    const fresh = await getWheel(wheel.id);
+    if (fresh && fresh.step === wheel.step && fresh.messageId === wheel.messageId) {
+      await showManageList(api, fresh, mode, page);
+    }
+  });
 }
 
 async function openManageList(ctx: Context & { from: User }, wheel: Wheel): Promise<void> {
@@ -856,7 +928,29 @@ async function openManageList(ctx: Context & { from: User }, wheel: Wheel): Prom
   }
   await ctx.answerCallbackQuery();
   const mode: ManageMode = wheel.members.length === 0 ? "add" : "remove";
+  if (mode === "add" && (await listKnownMembers(wheel.chatId)).length === 0) {
+    await collectMembers(ctx.api, wheel.chatId, toMember(ctx.from)).catch(() => undefined);
+  }
   await showManageList(ctx.api, wheel, mode, 0);
+}
+
+async function removeAllMembers(ctx: Context & { from: User }, wheel: Wheel): Promise<void> {
+  if (wheel.step !== "joining") {
+    await ctx.answerCallbackQuery({ text: "Members can only be added or removed before Start.", show_alert: true });
+    return;
+  }
+  if (!(await canManage(ctx.api, wheel, ctx.from.id))) {
+    await ctx.answerCallbackQuery({ text: noPermission(await managersOf(ctx.api, wheel)), show_alert: true });
+    return;
+  }
+  const removed = await clearWheelMembers(wheel.id);
+  await ctx.answerCallbackQuery({ text: removed > 0 ? "All members removed." : "The list is already empty." });
+  if (removed > 0) {
+    const updated = await getWheel(wheel.id);
+    if (updated) {
+      await showJoin(ctx.api, updated);
+    }
+  }
 }
 
 async function addAllMembers(ctx: Context & { from: User }, wheel: Wheel): Promise<void> {
@@ -968,6 +1062,11 @@ spinHandler.callbackQuery(/^w:/, async (ctx) => {
 
   if (callback.action === "all") {
     await addAllMembers(ctx, wheel);
+    return;
+  }
+
+  if (callback.action === "rall") {
+    await removeAllMembers(ctx, wheel);
     return;
   }
 

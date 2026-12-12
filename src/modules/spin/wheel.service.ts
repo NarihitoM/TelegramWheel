@@ -163,6 +163,14 @@ export async function removeWheelMember(wheelId: number, userId: number): Promis
   return count > 0;
 }
 
+export async function clearWheelMembers(wheelId: number): Promise<number> {
+  const { count } = await prisma.wheelMember.deleteMany({ where: { wheelId } });
+  if (count > 0) {
+    await touchWheel(wheelId);
+  }
+  return count;
+}
+
 export async function moveWheel(
   id: number,
   from: WheelStep[],
