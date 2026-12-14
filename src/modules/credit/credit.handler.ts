@@ -3,7 +3,6 @@ import { env } from "../../shared/config/env.js";
 
 const CREDIT_MESSAGE = [
   "Spin Wheel Bot made by Narihito",
-  "GitHub: https://github.com/NarihitoM",
   "Telegram: @not_narihito",
   "",
   "Enjoying the bot? Send /donate to support it.",

@@ -23,7 +23,7 @@ export const BOT_DESCRIPTION = [
   "4. The result is posted in the chat.",
   "",
   "Support the bot: send /donate",
-  "Made by Narihito - github.com/NarihitoM",
+  "Made by Narihito",
   "Telegram: @not_narihito",
 ].join("\n");
 
