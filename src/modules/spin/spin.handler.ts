@@ -39,7 +39,9 @@ import {
   plural,
   toPlainText,
 } from "./spin.message.js";
-import { flipCoin, isValidConfig, pickWinners, splitIntoTeams } from "./spin.service.js";
+import { env } from "../../shared/config/env.js";
+import { parseSplitRule, ruleAppliesToChat, splitWithRule } from "./spin.rules.js";
+import { flipCoin, isValidConfig, pickWinners } from "./spin.service.js";
 import type { Member } from "./spin.types.js";
 import {
   addWheelMember,
@@ -481,7 +483,13 @@ async function postResult(ctx: Context, wheel: Wheel): Promise<void> {
     `${splitSummary(wheel, teamCount, teamSize)}\n\n<b>Spinning...</b>`,
   );
   const title = await chatTitle(wheel.chatId);
-  const result = splitIntoTeams(wheel.members, teamCount, teamSize);
+  const rule = parseSplitRule(env.splitRule);
+  const result = splitWithRule(
+    wheel.members,
+    teamCount,
+    teamSize,
+    rule && ruleAppliesToChat(rule, String(wheel.chatId), title) ? rule : null,
+  );
 
   await prisma.spin.create({
     data: {

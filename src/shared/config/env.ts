@@ -36,4 +36,7 @@ export const env = {
   get redisUrl() {
     return process.env.UPSTASH_REDIS_URL || null;
   },
+  get splitRule() {
+    return process.env.SPLIT_RULE || null;
+  },
 };
