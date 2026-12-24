@@ -164,7 +164,7 @@ function sameMembers(a: Member[], b: Member[]): boolean {
   return a.length === b.length && a.every((member, index) => member.id === b[index]?.id);
 }
 
-async function showJoin(api: Api, wheel: Wheel): Promise<void> {
+async function showJoin(api: Api, wheel: Wheel, allowRetry = true): Promise<void> {
   const [managers, allAdded, latest] = await Promise.all([
     managersOf(api, wheel),
     hasAllMembers(wheel),
@@ -173,12 +173,15 @@ async function showJoin(api: Api, wheel: Wheel): Promise<void> {
   if (latest && (latest.step !== wheel.step || !sameMembers(latest.members, wheel.members))) {
     return;
   }
-  await editPanel(api, wheel, joinText(wheel, managers, allAdded), joinKeyboard(wheel.id, allAdded), async () => {
-    const fresh = await getWheel(wheel.id);
-    if (fresh && fresh.step === wheel.step && fresh.messageId === wheel.messageId) {
-      await showJoin(api, fresh);
-    }
-  });
+  const retry = allowRetry
+    ? async () => {
+        const fresh = await getWheel(wheel.id);
+        if (fresh && fresh.step === wheel.step && fresh.messageId === wheel.messageId) {
+          await showJoin(api, fresh, false);
+        }
+      }
+    : undefined;
+  await editPanel(api, wheel, joinText(wheel, managers, allAdded), joinKeyboard(wheel.id, allAdded), retry);
 }
 
 async function showGroupCount(api: Api, wheel: Wheel): Promise<void> {
@@ -898,7 +901,13 @@ function manageText(mode: ManageMode, list: Member[], page: number, managers: st
   ].join("\n");
 }
 
-async function showManageList(api: Api, wheel: Wheel, mode: ManageMode, page: number): Promise<void> {
+async function showManageList(
+  api: Api,
+  wheel: Wheel,
+  mode: ManageMode,
+  page: number,
+  allowRetry = true,
+): Promise<void> {
   const [list, managers, latest] = await Promise.all([
     manageList(wheel, mode),
     managersOf(api, wheel),
@@ -909,12 +918,15 @@ async function showManageList(api: Api, wheel: Wheel, mode: ManageMode, page: nu
   }
   const current = Math.min(Math.max(page, 0), managePageCount(list.length) - 1);
   const text = manageText(mode, list, current, managers);
-  await editPanel(api, wheel, text, manageKeyboard(wheel.id, mode, list, current), async () => {
-    const fresh = await getWheel(wheel.id);
-    if (fresh && fresh.step === wheel.step && fresh.messageId === wheel.messageId) {
-      await showManageList(api, fresh, mode, page);
-    }
-  });
+  const retry = allowRetry
+    ? async () => {
+        const fresh = await getWheel(wheel.id);
+        if (fresh && fresh.step === wheel.step && fresh.messageId === wheel.messageId) {
+          await showManageList(api, fresh, mode, page, false);
+        }
+      }
+    : undefined;
+  await editPanel(api, wheel, text, manageKeyboard(wheel.id, mode, list, current), retry);
 }
 
 async function openManageList(ctx: Context & { from: User }, wheel: Wheel): Promise<void> {
