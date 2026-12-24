@@ -29,7 +29,13 @@ export const BOT_DESCRIPTION = [
 
 export const BOT_SHORT_DESCRIPTION = "Split members into groups, pick winners, flip a coin or roll a dice with /wheel. Made by Narihito.";
 
-export const ALLOWED_UPDATES = ["message", "callback_query", "my_chat_member", "chat_member"] as const;
+export const ALLOWED_UPDATES = [
+  "message",
+  "callback_query",
+  "my_chat_member",
+  "chat_member",
+  "pre_checkout_query",
+] as const;
 
 export function createBot(): Bot {
   const bot = new Bot(env.botToken);

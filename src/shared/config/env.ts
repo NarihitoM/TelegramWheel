@@ -33,6 +33,9 @@ export const env = {
   get donateKbzPay() {
     return process.env.DONATE_KBZPAY || null;
   },
+  get donateKbzPayQr() {
+    return process.env.DONATE_KBZPAY_QR || null;
+  },
   get redisUrl() {
     return process.env.UPSTASH_REDIS_URL || null;
   },
