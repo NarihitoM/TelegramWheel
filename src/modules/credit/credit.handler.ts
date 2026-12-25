@@ -54,9 +54,7 @@ function kbzPayCaption(): string {
   return [
     "Support Spin Wheel Bot (KBZPay)",
     "Every donation helps keep the bot running. Thank you!",
-    "",
-    ...(env.donateKbzPay ? [`KPay: ${env.donateKbzPay}`] : []),
-    ...(env.donateName ? [`Name: ${env.donateName}`] : []),
+    ...(env.donateName ? ["", `Name: ${env.donateName}`] : []),
   ].join("\n");
 }
 
@@ -87,7 +85,7 @@ export const creditHandler = new Composer<Context>();
 creditHandler.command("credit", (ctx) => ctx.reply(CREDIT_MESSAGE, { link_preview_options: { is_disabled: true } }));
 
 creditHandler.command(["donate", "support"], async (ctx) => {
-  const hasKbzPay = Boolean(env.donateKbzPay || env.donateKbzPayQr || (await findLocalKbzQrFile()));
+  const hasKbzPay = Boolean(env.donateKbzPayQr || (await findLocalKbzQrFile()));
   await ctx.reply(donateMessage(hasKbzPay), { reply_markup: donateKeyboard(hasKbzPay) });
 });
 
@@ -120,7 +118,7 @@ creditHandler.callbackQuery(/^d:s:(\d+)$/, async (ctx) => {
 
 creditHandler.callbackQuery("d:kpay", async (ctx) => {
   const localFile = env.donateKbzPayQr ? null : await findLocalKbzQrFile();
-  if (!env.donateKbzPayQr && !localFile && !env.donateKbzPay) {
+  if (!env.donateKbzPayQr && !localFile) {
     await ctx.answerCallbackQuery({ text: "KBZPay is not set up yet.", show_alert: true });
     return;
   }
@@ -130,8 +128,6 @@ creditHandler.callbackQuery("d:kpay", async (ctx) => {
     await ctx.replyWithPhoto(env.donateKbzPayQr, { caption });
   } else if (localFile) {
     await sendKbzQrPhoto(ctx, localFile, caption);
-  } else {
-    await ctx.reply(caption);
   }
 });
 
